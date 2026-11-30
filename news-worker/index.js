@@ -267,21 +267,48 @@ async function refreshSnapshot(env, scheduledTime = Date.now()) {
 }
 
 async function fetchRenderProxyFeed(feedUrl) {
-  const proxyUrl = new URL("/api/proxy-rss", RENDER_BACKEND_URL);
-  proxyUrl.searchParams.set("url", feedUrl);
-  const response = await fetch(proxyUrl, {
-    signal: AbortSignal.timeout(20000),
-    headers: { Accept: "application/rss+xml, application/xml, text/xml" }
-  });
-  if (!response.ok) {
-    throw new Error(`Render Google News proxy returned HTTP ${response.status}`);
+  let url;
+  try {
+    url = new URL(feedUrl);
+  } catch {
+    throw new Error("Invalid proxy feed URL");
   }
 
-  const xml = await response.text();
-  if (!/^<(\?xml|rss\b|feed\b|rdf:RDF\b)/i.test(xml.trim())) {
-    throw new Error("Render proxy response was not RSS or Atom XML");
+  if (!ALLOWED_HOSTS.has(url.hostname.toLowerCase())) {
+    throw new Error(`Proxy feed host is not allowlisted: ${url.hostname}`);
   }
-  return xml;
+
+  const proxyUrl = new URL("/api/proxy-rss", RENDER_BACKEND_URL);
+  proxyUrl.searchParams.set("url", feedUrl);
+
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    try {
+      const response = await fetch(proxyUrl, {
+        signal: AbortSignal.timeout(20000),
+        headers: { Accept: "application/rss+xml, application/xml, text/xml" }
+      });
+      if (!response.ok) {
+        throw new Error(`Render Google News proxy returned HTTP ${response.status}`);
+      }
+
+      const xml = await response.text();
+      if (xml.length > 6 * 1024 * 1024) {
+        throw new Error("Render proxy response exceeded 6 MB");
+      }
+      if (!/^<(\?xml|rss\b|feed\b|rdf:RDF\b)/i.test(xml.trim())) {
+        throw new Error("Render proxy response was not RSS or Atom XML");
+      }
+      return xml;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError || new Error("Render proxy fetch failed");
 }
 
 async function fetchRssFeed(rawUrl) {
