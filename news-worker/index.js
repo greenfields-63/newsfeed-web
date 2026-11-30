@@ -210,7 +210,7 @@ async function refreshSnapshot(env, scheduledTime = Date.now()) {
   const previousFeeds = previousSnapshot?.feeds || {};
 
   const fetchWaveStart = Date.now();
-  const results = await mapWithLimit(sourcesToFetch, sourcesToFetch.length, async source => {
+  const results = await mapWithLimit(sourcesToFetch, 4, async source => {
     const startTime = Date.now();
     try {
       const feedUrl = FEED_URL_OVERRIDES[source.id] || source.feedUrl;
@@ -302,9 +302,9 @@ async function fetchRssFeed(rawUrl) {
       redirect: "manual",
       signal: AbortSignal.timeout(15000),
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; Newsfeed/1.0)",
-        Referer: `${url.origin}/`,
-        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+        "Accept-Language": "en-US,en;q=0.9"
       }
     });
 
