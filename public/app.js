@@ -449,6 +449,7 @@ async function refreshNews() {
     // Apply pre-translated titles from snapshot (zero flash, no separate API call)
     const snapshotTranslations = snapshot.translations || {};
     if (headlineLanguage === 'en' && snapshotTranslations && Object.keys(snapshotTranslations).length > 0) {
+      let cacheUpdated = false;
       for (const item of allItems) {
         if (!item.originalTitle) continue;
         const key = hashKey(normalizeText(item.originalTitle));
@@ -456,8 +457,14 @@ async function refreshNews() {
         if (typeof translated === 'string' && translated.trim()) {
           item.displayTitle = translated;
           item.isTranslated = true;
+          const cacheKey = translationCacheKey(item, 'en');
+          if (!translationCache[cacheKey]) {
+            translationCache[cacheKey] = translated;
+            cacheUpdated = true;
+          }
         }
       }
+      if (cacheUpdated) saveTranslationCache();
     }
 
     cachedHeadlines = filterRecentHeadlines(allItems);

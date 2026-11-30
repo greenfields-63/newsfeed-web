@@ -216,9 +216,7 @@ async function refreshSnapshot(env, scheduledTime = Date.now()) {
       const feedUrl = FEED_URL_OVERRIDES[source.id] || source.feedUrl;
       const xml = source.id === "cnn"
         ? await fetchCnnFeed()
-        : new URL(feedUrl).hostname === "news.google.com"
-          ? await fetchRenderProxyFeed(feedUrl)
-          : await fetchRssFeed(feedUrl);
+        : await fetchRssFeed(feedUrl);
       const duration = Date.now() - startTime;
       console.log(`[PERF] [${group}] ${source.id}: ${duration}ms`);
       return { id: source.id, xml };
