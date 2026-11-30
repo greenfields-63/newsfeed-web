@@ -14,6 +14,11 @@ This project is a real-time breaking news aggregator and commentary platform. Th
 - `web/functions/`: Cloudflare Pages serverless functions (RSS fetching, news snapshot API, translation API, summary API, Google News article resolver)
 - `web/news-worker/`: Background worker scripts (snapshot cron ×3 groups, publisher cron)
 
+## 📡 News Snapshot Architecture & Render Bandwidth Optimization
+- **CNN Scraping (Cloudflare Worker):** CNN homepage top-story scraping runs 100% directly inside Cloudflare Workers (`fetchCnnFeed`). Render bandwidth for CNN is **0 MB**.
+- **Direct Publisher Feeds (Cloudflare Worker):** 13 direct publisher RSS feeds (BBC, Ynet, INN, Times of Israel, Bloomberg, CBS, ABC, Fox, NBC, France 24, MercoPress, RIA Novosti) fetch 100% directly on Cloudflare Workers using Chrome desktop headers (`fetchRssFeed`). Render bandwidth for these is **0 MB**.
+- **Google News Search Feeds (Render Proxy Gateway):** 20 Google News search RSS feeds (`news.google.com/rss/search`) route through `fetchRenderProxyFeed` via Render to bypass Google's Cloudflare egress IP block. Because only lightweight ~20 KB XML payloads are proxied, total Render bandwidth is capped at **~1.7 GB / month** (well under Render's 5.0 GB free limit).
+
 ## 🌍 English Translation & Zero-Flash Rendering Pipeline (Workers AI)
 - Non-English headlines are translated to English **server-side** by `functions/api/translate.js` using Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`, thinking disabled).
 - **Zero-Flash Rendering:**
