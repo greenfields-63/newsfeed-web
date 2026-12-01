@@ -1,6 +1,5 @@
 const SNAPSHOT_GIST_URL =
   "https://gist.githubusercontent.com/greenfields-63/8382753efbedb6e5f1b812aad04233d4/raw/sources.json";
-const LEGACY_SNAPSHOT_KEY = "newsfeed/cloudflare-news-snapshot.json";
 const SNAPSHOT_KEYS = {
   core: "newsfeed/cloudflare-news-snapshot-core.json",
   google: "newsfeed/cloudflare-news-snapshot-google.json",
@@ -8,8 +7,6 @@ const SNAPSHOT_KEYS = {
   published: "newsfeed/cloudflare-news-snapshot-published.json"
 };
 const RENDER_BACKEND_URL = "https://worldcup-odds-backend.onrender.com";
-const TASS_FEED_URL =
-  "https://news.google.com/rss/search?q=when%3A3h%20site%3Atass.com&hl=en-US&gl=US&ceid=US%3Aen";
 const THE_PAPER_SOURCE = {
   id: "the_paper",
   name: "The Paper (澎湃新闻)",
@@ -85,8 +82,7 @@ const FEED_URL_OVERRIDES = {
   caixin: "https://news.google.com/rss/search?q=when%3A24h%20site%3Acaixinglobal.com&hl=en-US&gl=US&ceid=US%3Aen",
   cnbc: "https://news.google.com/rss/search?q=when%3A3h%20site%3Acnbc.com&hl=en-US&gl=US&ceid=US%3Aen",
   nhk: "https://news.google.com/rss/search?q=when%3A24h%20site%3Anhk.or.jp&hl=ja&gl=JP&ceid=JP%3Aja",
-  sbs: "https://news.google.com/rss/search?q=when%3A24h%20site%3Asbs.com.au%2Fnews&hl=en-AU&gl=AU&ceid=AU%3Aen",
-  tass: TASS_FEED_URL
+  sbs: "https://news.google.com/rss/search?q=when%3A24h%20site%3Asbs.com.au%2Fnews&hl=en-AU&gl=AU&ceid=AU%3Aen"
 };
 const ALLOWED_HOSTS = new Set([
   "news.google.com",

@@ -5,7 +5,6 @@ const PARTITION_KEYS = [
   "newsfeed/cloudflare-news-snapshot-regional.json"
 ];
 const PUBLISHED_KEY = "newsfeed/cloudflare-news-snapshot-published.json";
-const LEGACY_KEY = "newsfeed/cloudflare-news-snapshot.json";
 const SIGNALS_KEY = "newsfeed/signals.json";
 
 const SOURCE_METADATA = [
@@ -87,12 +86,9 @@ async function publishSnapshot(env, scheduledTime) {
   const snapshots = await Promise.all(
     objects.map(object => object ? object.json() : null)
   );
-  const legacyObject = publishedObject ? null : await bucket.get(LEGACY_KEY);
   const previous = publishedObject
     ? await publishedObject.json()
-    : legacyObject
-      ? await legacyObject.json()
-      : { feeds: {}, errors: {} };
+    : { feeds: {}, errors: {} };
 
   const feeds = { ...(previous.feeds || {}) };
   const errors = { ...(previous.errors || {}) };

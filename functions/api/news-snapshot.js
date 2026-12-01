@@ -1,5 +1,4 @@
 const PUBLISHED_SNAPSHOT_KEY = "newsfeed/cloudflare-news-snapshot-published.json";
-const LEGACY_SNAPSHOT_OBJECT_KEY = "newsfeed/cloudflare-news-snapshot.json";
 const PARTITION_SNAPSHOT_KEYS = [
   "newsfeed/cloudflare-news-snapshot-core.json",
   "newsfeed/cloudflare-news-snapshot-google.json",
@@ -124,21 +123,10 @@ export async function onRequestGet({ env }) {
       });
     }
 
-    // Fallbacks: the publisher bundle, then the legacy single-object snapshot.
+    // Fallback: the publisher bundle.
     if (published) {
       return Response.json(published, {
         headers: { "Cache-Control": SNAPSHOT_CACHE_CONTROL }
-      });
-    }
-
-    const legacyObject = await bucket.get(LEGACY_SNAPSHOT_OBJECT_KEY);
-    if (legacyObject) {
-      return new Response(legacyObject.body, {
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": SNAPSHOT_CACHE_CONTROL,
-          "ETag": legacyObject.httpEtag
-        }
       });
     }
 
