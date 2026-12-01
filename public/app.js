@@ -40,9 +40,22 @@ const DEFAULT_SOURCES = [
 ];
 
 // APP STATE
+function safeJsonStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function sanitizeCssColor(color) {
+  return /^#[0-9a-fA-F]{3,8}$/.test(color || '') ? color : '#0284c7';
+}
+
 let ALL_SOURCES = [...DEFAULT_SOURCES].sort((a, b) => a.country.localeCompare(b.country) || a.name.localeCompare(b.name));
-let enabledSourceIds = new Set(JSON.parse(localStorage.getItem('newsfeed_enabled_sources') || JSON.stringify(ALL_SOURCES.map(s => s.id))));
-let cachedHeadlines = JSON.parse(localStorage.getItem('newsfeed_cached_headlines_v2') || '[]');
+let enabledSourceIds = new Set(safeJsonStorage('newsfeed_enabled_sources', ALL_SOURCES.map(s => s.id)));
+let cachedHeadlines = safeJsonStorage('newsfeed_cached_headlines_v2', []);
 let viewMode = localStorage.getItem('newsfeed_view_mode')
   || (window.matchMedia('(max-width: 767px)').matches ? 'tiles' : 'ticker');
 let showSignals = localStorage.getItem('newsfeed_show_signals') !== 'false';
@@ -622,7 +635,7 @@ function normalizeFeedDates(items) {
 }
 
 // TRANSLATION ENGINE (Cloudflare Workers AI via /api/translate, cached in localStorage)
-const translationCache = JSON.parse(localStorage.getItem('newsfeed_translation_cache') || '{}');
+const translationCache = safeJsonStorage('newsfeed_translation_cache', {});
 const SERVER_TRANSLATION_TARGET = 'en';
 const MAX_CLIENT_TRANSLATION_CACHE = 2000;
 let translationFetchInFlight = false;
@@ -1075,10 +1088,11 @@ function renderFilterBar() {
     grouped[country].forEach(source => {
       const btn = document.createElement('button');
       const isSelected = selectedFilterId === source.id;
+      const safeColor = sanitizeCssColor(source.color);
       btn.className = `px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center space-x-1.5 ${isSelected ? 'bg-sky-600 text-white shadow-md' : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'}`;
       btn.innerHTML = `
-        <span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color: ${source.color}"></span>
-        <span>${source.name}</span>
+        <span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color: ${safeColor}"></span>
+        <span>${escapeHtml(source.name)}</span>
       `;
       btn.onclick = () => {
         selectedFilterId = isSelected ? null : source.id;
@@ -1153,13 +1167,14 @@ function renderSourcesList() {
         'hi': 'Hindi'
       };
       const langDesc = langNames[source.language] || 'English';
+      const safeColor = sanitizeCssColor(source.color);
 
       val.innerHTML = `
-        <input type="checkbox" value="${source.id}" ${isChecked ? 'checked' : ''} class="w-4 h-4 rounded text-sky-600 bg-slate-950 border-slate-700 focus:ring-sky-500">
-        <span class="w-3 h-3 rounded-full" style="background-color: ${source.color}"></span>
+        <input type="checkbox" value="${escapeHtml(source.id)}" ${isChecked ? 'checked' : ''} class="w-4 h-4 rounded text-sky-600 bg-slate-950 border-slate-700 focus:ring-sky-500">
+        <span class="w-3 h-3 rounded-full" style="background-color: ${safeColor}"></span>
         <div class="flex-1">
-          <p class="text-sm font-semibold text-slate-200">${source.name}</p>
-          <p class="text-xs text-slate-400">${langDesc}</p>
+          <p class="text-sm font-semibold text-slate-200">${escapeHtml(source.name)}</p>
+          <p class="text-xs text-slate-400">${escapeHtml(langDesc)}</p>
         </div>
       `;
 

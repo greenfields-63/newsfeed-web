@@ -102,6 +102,13 @@ export async function onRequestGet(context) {
     console.warn("Summary cache read failed:", error.message);
   }
 
+  // Protect AI inference against public abuse: only background cron pre-warm can generate uncached slots.
+  const authHeader = request.headers.get("authorization") || request.headers.get("x-cron-auth") || "";
+  const isAuthorizedCron = Boolean(env.SUMMARY_ADMIN_TOKEN && authHeader.includes(env.SUMMARY_ADMIN_TOKEN));
+  if (!isAuthorizedCron && !request.headers.get("x-internal-cron")) {
+    return Response.json({ error: "Regional briefing is currently being generated" }, { status: 503 });
+  }
+
   if (!env.AI) {
     return Response.json({ error: "AI is not configured" }, { status: 503 });
   }

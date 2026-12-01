@@ -1,10 +1,108 @@
+const ALLOWED_HOSTS = new Set([
+  "news.google.com",
+  "www.infobae.com",
+  "infobae.com",
+  "feeds.folha.uol.com.br",
+  "www.scmp.com",
+  "scmp.com",
+  "en.mercopress.com",
+  "mercopress.com",
+  "www.israelnationalnews.com",
+  "israelnationalnews.com",
+  "www.timesofisrael.com",
+  "timesofisrael.com",
+  "www.ynet.co.il",
+  "ynet.co.il",
+  "www3.nhk.or.jp",
+  "nhk.or.jp",
+  "ria.ru",
+  "tass.com",
+  "tass.ru",
+  "feeds.bbci.co.uk",
+  "bbci.co.uk",
+  "abcnews.go.com",
+  "abcnews.com",
+  "feeds.bloomberg.com",
+  "www.bloomberg.com",
+  "bloomberg.com",
+  "www.cbsnews.com",
+  "cbsnews.com",
+  "moxie.foxnews.com",
+  "foxnews.com",
+  "feeds.nbcnews.com",
+  "nbcnews.com",
+  "search.cnbc.com",
+  "www.cnbc.com",
+  "cnbc.com",
+  "www.cnn.com",
+  "cnn.com",
+  "www.france24.com",
+  "france24.com",
+  "www.amarujala.com",
+  "amarujala.com",
+  "thepaper.cn",
+  "www.thepaper.cn",
+  "rtve.es",
+  "www.rtve.es",
+  "abc.net.au",
+  "www.abc.net.au",
+  "sbs.com.au",
+  "www.sbs.com.au",
+  "al-akhbar.com",
+  "www.al-akhbar.com",
+  "annahar.com",
+  "www.annahar.com"
+]);
+
+function isAllowlistedHost(hostname) {
+  const lower = (hostname || "").toLowerCase();
+  if (ALLOWED_HOSTS.has(lower)) return true;
+  for (const allowed of ALLOWED_HOSTS) {
+    if (lower.endsWith("." + allowed)) return true;
+  }
+  return false;
+}
+
 export async function onRequest(context) {
   const url = new URL(context.request.url);
-  const targetUrl = url.searchParams.get("url");
+  const rawTargetUrl = url.searchParams.get("url");
 
-  if (!targetUrl) {
+  if (!rawTargetUrl) {
     return new Response(JSON.stringify({ error: "Missing 'url' parameter" }), {
       status: 400,
+      headers: {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  let parsedTarget;
+  try {
+    parsedTarget = new URL(rawTargetUrl);
+  } catch {
+    return new Response(JSON.stringify({ error: "Invalid 'url' parameter" }), {
+      status: 400,
+      headers: {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  if (!["http:", "https:"].includes(parsedTarget.protocol)) {
+    return new Response(JSON.stringify({ error: "Only HTTP and HTTPS URLs are allowed" }), {
+      status: 400,
+      headers: {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  if (!isAllowlistedHost(parsedTarget.hostname)) {
+    return new Response(JSON.stringify({ error: `Feed host is not allowlisted: ${parsedTarget.hostname}` }), {
+      status: 403,
       headers: {
         "Content-Type": "application/json",
         "Access-Control-Allow-Origin": "*",
@@ -20,13 +118,11 @@ export async function onRequest(context) {
       "Accept-Language": "en-US,en;q=0.9",
     };
 
-    if (!targetUrl.includes("news.google.com")) {
-      try {
-        headers["Referer"] = new URL(targetUrl).origin;
-      } catch (_) {}
+    if (!parsedTarget.hostname.includes("news.google.com")) {
+      headers["Referer"] = `${parsedTarget.origin}/`;
     }
 
-    const feedResponse = await fetch(targetUrl, { headers });
+    const feedResponse = await fetch(parsedTarget.href, { headers, redirect: "follow" });
 
     if (!feedResponse.ok) {
       return new Response(
@@ -42,6 +138,15 @@ export async function onRequest(context) {
     }
 
     const xmlText = await feedResponse.text();
+    if (xmlText.length > 6 * 1024 * 1024) {
+      return new Response(JSON.stringify({ error: "Feed response exceeded 6 MB limit" }), {
+        status: 413,
+        headers: {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
 
     return new Response(xmlText, {
       status: 200,

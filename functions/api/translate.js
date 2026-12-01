@@ -47,7 +47,7 @@ export async function onRequestPost({ request, env }) {
   for (const item of items) {
     if (!item || typeof item.id !== "string" || typeof item.text !== "string") continue;
     const text = normalizeText(item.text);
-    if (!text) continue;
+    if (!text || text.length > 350) continue;
     let group = groups.get(text);
     if (!group) {
       group = { text, ids: [], langs: new Set() };
