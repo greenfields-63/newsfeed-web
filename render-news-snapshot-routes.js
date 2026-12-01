@@ -127,15 +127,6 @@ function runNewsSnapshotRefresh() {
 }
 
 async function startNewsSnapshotService() {
-  try {
-    await loadNewsSnapshotFromR2();
-    if (latestNewsSnapshot) {
-      console.log(`Loaded existing news snapshot from R2 (${latestNewsSnapshot.generatedAt}).`);
-    }
-  } catch (error) {
-    console.error("Could not load the previous news snapshot from R2:", error.message);
-  }
-
-  runNewsSnapshotRefresh();
-  setInterval(runNewsSnapshotRefresh, NEWS_SNAPSHOT_INTERVAL_MS);
+  // Legacy background news snapshot service disabled in favor of Cloudflare Workers cron jobs.
+  console.log("Legacy Render news snapshot service disabled (Cloudflare Workers handling cron).");
 }
