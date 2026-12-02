@@ -9,10 +9,58 @@ This project is a real-time breaking news aggregator and commentary platform. Th
 - **Background workers:** `web/news-worker/` deploys separately via `wrangler deploy -c <config>` (three snapshot cron workers + one publisher cron worker). Use `npx wrangler deploy -c <config>` from the `news-worker/` directory.
 - **Cache busting:** When modifying `app.js`, bump the version in `index.html` (`?v=20250330-N`) so clients fetch the new build.
 
-## Project Structure
-- `web/public/`: Frontend static files (`index.html`, `app.js`, `sw.js`, editorial articles, `ads.txt`, `sitemap.xml`)
-- `web/functions/`: Cloudflare Pages serverless functions (RSS fetching, news snapshot API, translation API, summary API, Google News article resolver)
-- `web/news-worker/`: Background worker scripts (snapshot cron ×3 groups, publisher cron)
+## 🏗️ System Architecture & Multi-Repository Map
+
+### Repository Breakdown (CRITICAL)
+- **Repository 1 (`greenfields-63/newsfeed-web.git`):**
+  - **Deploy Target:** Cloudflare Pages (`sethssignals.com`) & Cloudflare Workers (`newsfeed-snapshot*`).
+  - **Contains:** Frontend PWA (`public/`), Pages API Functions (`functions/api/`), Background Cron Workers (`news-worker/`).
+- **Repository 2 (`greenfields-63/worldcup-odds-backend.git`):**
+  - **Deploy Target:** Render Backend (`worldcup-odds-backend.onrender.com`).
+  - **Contains:** World Cup sports odds API & Render RSS Proxy Gateway (`/api/proxy-rss`).
+  - **Note:** Changes to the Render backend `/api/proxy-rss` proxy or cache configuration MUST be committed and pushed to `worldcup-odds-backend.git`, NOT `newsfeed-web.git`.
+
+### Component Flow Diagram
+
+```mermaid
+flowchart TD
+    subgraph Client ["1. Frontend Layer (Browser / PWA)"]
+        UI["sethssignals.com (index.html / app.js)"]
+    end
+
+    subgraph Pages ["2. Cloudflare Pages & Functions Layer"]
+        PagesAPI["/api/news-snapshot | /api/summary | /api/translate | /api/rss"]
+        WorkersAI["Workers AI (Gemma 26B & Llama 3.3 70B)"]
+    end
+
+    subgraph Cron ["3. Cloudflare Cron Workers (10-Min Cycle)"]
+        WCore["newsfeed-snapshot (Core Direct Outlets + CNN)"]
+        WGoogle["newsfeed-snapshot-google (Google Search Outlets)"]
+        WReg["newsfeed-snapshot-regional (Regional Outlets)"]
+        WPub["newsfeed-snapshot-publisher (Publisher & Briefings)"]
+    end
+
+    subgraph R2 ["4. Cloudflare R2 Storage (worldcup-data)"]
+        SnapshotR2["Partition & Published Snapshots"]
+        TransR2["Translation Caches"]
+        SumR2["Slot Briefings"]
+    end
+
+    subgraph Render ["5. Render Backend Gateway (Separate Repo)"]
+        RenderProxy["worldcup-odds-backend.onrender.com (/api/proxy-rss)"]
+    end
+
+    %% Flow connections
+    UI -->|1. Fetch Snapshot, Signals & Briefings| PagesAPI
+    PagesAPI -->|2. Read Cached Data| R2
+    WCore & WReg -->|Direct Fetch| DirectOutlets[Direct Publisher Feeds & CNN Scraping]
+    WGoogle -->|Proxy Fetch| RenderProxy
+    RenderProxy -->|Egress Gateway| GoogleNews[Google News Search Feeds]
+    WCore & WGoogle & WReg -->|3. Warm Translations| PagesAPI
+    PagesAPI -->|AI Translation & Briefings| WorkersAI
+    WCore & WGoogle & WReg -->|4. Write Partition Snapshots| R2
+    WPub -->|5. Merge & Publish Snapshot| R2
+```
 
 ## 📡 News Snapshot Architecture & Render Bandwidth Optimization
 - **CNN Scraping (Cloudflare Worker):** CNN homepage top-story scraping runs 100% directly inside Cloudflare Workers (`fetchCnnFeed`). Render bandwidth for CNN is **0 MB**.
