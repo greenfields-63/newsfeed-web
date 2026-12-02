@@ -285,7 +285,10 @@ async function fetchRenderProxyFeed(feedUrl) {
     try {
       const response = await fetch(proxyUrl, {
         signal: AbortSignal.timeout(20000),
-        headers: { Accept: "application/rss+xml, application/xml, text/xml" }
+        headers: {
+          Accept: "application/rss+xml, application/xml, text/xml",
+          "Accept-Encoding": "gzip, deflate, br"
+        }
       });
       if (!response.ok) {
         throw new Error(`Render Google News proxy returned HTTP ${response.status}`);
