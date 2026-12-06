@@ -658,8 +658,9 @@ function saveTranslationCache() {
 }
 
 function translationCacheKey(item, targetLanguage) {
-  const normalized = String(item.originalTitle || '').replace(/\s+/g, ' ').trim();
-  return `${targetLanguage}_${normalized}`;
+  if (!item || !item.originalTitle) return '';
+  const normalized = cleanText(item.originalTitle).replace(/\s+/g, ' ').trim();
+  return hashKey(normalized);
 }
 
 function applyTranslationToItem(item, targetLanguage = headlineLanguage) {
@@ -1236,6 +1237,7 @@ function parseDate(dateStr) {
 function cleanText(text) {
   if (!text) return '';
   return text.replace(/<[^>]*>/g, '')
+    .replace(/\uFFFD/g, '')
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
