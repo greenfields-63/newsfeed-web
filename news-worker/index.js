@@ -516,7 +516,7 @@ async function mapWithLimit(items, limit, callback) {
 }
 
 const TRANSLATE_ENDPOINT = "https://newsfeed-web-2jw.pages.dev/api/translate";
-const WARMUP_CHUNK = 40;
+const WARMUP_CHUNK = 20;
 const WARMUP_MAX_RETRIES = 3;
 
 async function warmTranslations(env, results, sources) {

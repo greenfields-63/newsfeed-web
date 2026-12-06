@@ -1,7 +1,7 @@
 const CACHE_KEY = "newsfeed/translations-cache.json";
 const AI_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const TARGET = "en";
-const MAX_BATCH = 40;
+const MAX_BATCH = 20;
 const MAX_ITEMS = 300;
 const MAX_CACHE_ENTRIES = 30000;
 const TARGET_NAME = "English";
@@ -180,12 +180,16 @@ async function translateChunk(env, chunk) {
           : "";
     const neurons = Number(result?.usage?.neurons ?? 0) || 0;
     const parsed = extractJsonArray(text);
-    if (!Array.isArray(parsed) || parsed.length !== texts.length) {
-      console.warn(`Translation batch length mismatch: expected ${texts.length}, got ${Array.isArray(parsed) ? parsed.length : "none"}`);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      console.warn(`Translation batch unparseable`);
       const snippet = text ? text.slice(0, 120) : `empty output (${JSON.stringify(result).slice(0, 120)})`;
       return { out: null, neurons, error: `parse_mismatch: ${snippet}` };
     }
-    return { out: parsed.map(value => typeof value === "string" ? value : ""), neurons };
+    const out = texts.map((original, i) => {
+      const val = parsed[i];
+      return typeof val === "string" && val.trim() ? val.trim() : original;
+    });
+    return { out, neurons };
   } catch (error) {
     const detail = {
       name: error?.name ?? null,
