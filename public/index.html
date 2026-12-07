@@ -117,8 +117,11 @@
               <p id="last-updated-text" class="max-w-[145px] truncate text-[10px] sm:max-w-none sm:text-xs text-slate-400 font-medium">Updating news...</p>
             </div>
           </div>
-          <nav class="hidden sm:flex items-center gap-2 text-xs">
-            <a class="hover:text-sky-300 text-slate-300 px-2 py-1 rounded hover:bg-slate-800" href="/editorial.html">Editorials</a>
+          <nav class="hidden md:flex items-center space-x-3 text-xs font-medium">
+            <a class="hover:text-amber-300 text-amber-200/90 px-2 py-1 rounded hover:bg-slate-800 transition" href="/editorial.html">Editorials</a>
+            <a class="hover:text-sky-300 text-slate-300 px-2 py-1 rounded hover:bg-slate-800 transition" href="/about.html">About</a>
+            <a class="hover:text-sky-300 text-slate-300 px-2 py-1 rounded hover:bg-slate-800 transition" href="/privacy.html">Privacy</a>
+            <a class="hover:text-sky-300 text-slate-300 px-2 py-1 rounded hover:bg-slate-800 transition" href="/contact.html">Contact</a>
           </nav>
         </div>
 
@@ -234,21 +237,29 @@
         Choose News Favorites
       </button>
     </div>
-    <footer class="mt-10 border-t border-slate-800 py-6 text-xs text-slate-400">
-      <nav aria-label="Site information" class="flex flex-wrap gap-x-5 gap-y-2">
-        <a class="hover:text-sky-300" href="/about.html">About</a>
-        <a class="hover:text-sky-300" href="/editorial.html">Editorial Standards</a>
+    <footer class="mt-12 border-t border-slate-800/80 pt-8 pb-12 text-xs text-slate-400">
+      <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-6">
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-200">Seth's Signals</h3>
+          <p class="text-xs text-slate-400 mt-1 max-w-md">Independent news commentary, AI regional summaries, and global news discovery. All headline rights remain with their respective original publishers.</p>
+        </div>
+        <nav aria-label="Site Navigation" class="flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium">
+          <a class="hover:text-amber-300 text-amber-200" href="/editorial.html">Editorials</a>
+          <a class="hover:text-sky-300 text-slate-300" href="/about.html">About Us</a>
+          <a class="hover:text-sky-300 text-slate-300" href="/privacy.html">Privacy Policy</a>
+          <a class="hover:text-sky-300 text-slate-300" href="/contact.html">Contact & Corrections</a>
+        </nav>
+      </div>
+      <div class="border-t border-slate-800/50 pt-4 flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-slate-400">
         <a class="hover:text-sky-300" href="/editorial-ai-translation.html">AI Translation</a>
         <a class="hover:text-sky-300" href="/editorial-source-diversity.html">Source Diversity</a>
         <a class="hover:text-sky-300" href="/editorial-reading-across-borders.html">Reading Across Borders</a>
         <a class="hover:text-sky-300" href="/editorial-news-cycle.html">The News Cycle</a>
         <a class="hover:text-sky-300" href="/editorial-headlines-not-stories.html">Headlines vs Stories</a>
         <a class="hover:text-sky-300" href="/editorial-source-selection.html">Source Selection</a>
-        <a class="hover:text-sky-300" href="/editorial-signals-commentary.html">Seth's Signals</a>
-        <a class="hover:text-sky-300" href="/privacy.html">Privacy</a>
-        <a class="hover:text-sky-300" href="/contact.html">Contact</a>
-      </nav>
-      <p class="mt-3">Headlines link to their original publishers. Seth's Signals is independent and is not affiliated with the publishers listed.</p>
+        <a class="hover:text-sky-300" href="/editorial-signals-commentary.html">Seth's Signals Commentary</a>
+      </div>
+      <p class="mt-4 text-[11px] text-slate-400">© 2026 Seth's Signals. All rights reserved. Third-party headlines are linked directly to original publisher sources.</p>
     </footer>
   </main>
   </div>
