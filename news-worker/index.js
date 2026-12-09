@@ -447,8 +447,8 @@ function decodeCnnText(value) {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code) => safeFromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => safeFromCodePoint(parseInt(code, 16)))
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -510,7 +510,7 @@ async function mapWithLimit(items, limit, callback) {
     Array.from({ length: Math.min(limit, items.length) }, async () => {
       while (nextIndex < items.length) {
         const index = nextIndex++;
-        results[index] = await callback(items[index]);
+        results[index] = await callback(items[index], index);
       }
     })
   );
@@ -551,7 +551,10 @@ async function warmTranslations(env, results, sources) {
   const groupCacheKey = `newsfeed/translations-cache-${group}.json`;
 
   const existingObj = await env.NEWS_SNAPSHOT_BUCKET.get(groupCacheKey);
-  const existingCache = existingObj ? await existingObj.json().catch(() => {}) : {};
+  const parsedCache = existingObj ? await existingObj.json().catch(() => ({})) : {};
+  const existingCache = parsedCache && typeof parsedCache === "object" && !Array.isArray(parsedCache)
+    ? parsedCache
+    : {};
 
   const uncachedItems = items.filter(item => {
     const cacheKey = hashKey(item.text);
@@ -575,9 +578,13 @@ async function warmTranslations(env, results, sources) {
     let lastError = null;
     for (let attempt = 0; attempt < WARMUP_MAX_RETRIES; attempt++) {
       try {
+        const headers = { "content-type": "application/json" };
+        if (env.TRANSLATE_API_TOKEN) {
+          headers["Authorization"] = `Bearer ${env.TRANSLATE_API_TOKEN}`;
+        }
         const response = await fetch(endpoint, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers,
           body: JSON.stringify({ target: "en", items: chunk })
         });
         if (response.ok) {
@@ -628,8 +635,8 @@ function decodeXmlText(value) {
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]*>/g, "")
     .replace(/\uFFFD/g, "")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeFromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => safeFromCodePoint(parseInt(dec, 10)))
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, "<")
@@ -637,6 +644,12 @@ function decodeXmlText(value) {
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .trim();
+}
+
+function safeFromCodePoint(code) {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10FFFF
+    ? String.fromCodePoint(code)
+    : "";
 }
 
 function hashKey(str) {

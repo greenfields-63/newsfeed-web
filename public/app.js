@@ -82,6 +82,7 @@ let isRefreshing = false;
 let newsRefreshTimeout = null;
 let lastSnapshotGeneratedAt = localStorage.getItem('newsfeed_last_snapshot_generated_at');
 let deferredInstallPrompt = null;
+let sourcesLoadPromise = Promise.resolve();
 
 // DOM ELEMENTS
 const loadingState = document.getElementById('loading-state');
@@ -118,7 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
   updateViewToggleIcons();
   if (translateToEnglishToggle) translateToEnglishToggle.checked = headlineLanguage === 'en';
   renderFilterBar();
-  void loadSourcesFromGist().then(() => renderFilterBar());
+  sourcesLoadPromise = loadSourcesFromGist().then(() => renderFilterBar());
   void loadSummary();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
@@ -434,9 +435,11 @@ async function refreshNews() {
     emptyState.classList.add('hidden');
   }
 
-  const activeSources = ALL_SOURCES.filter(s => enabledSourceIds.has(s.id));
   try {
-    const response = await fetch(`${NEWS_SNAPSHOT_URL}?_t=${Date.now()}`, { cache: 'no-store' });
+    const [response] = await Promise.all([
+      fetch(NEWS_SNAPSHOT_URL, { cache: 'no-store' }),
+      sourcesLoadPromise
+    ]);
     if (!response.ok) throw new Error(`News snapshot returned HTTP ${response.status}`);
     const snapshot = await response.json();
     if (!snapshot.feeds || typeof snapshot.feeds !== 'object') {
@@ -444,16 +447,11 @@ async function refreshNews() {
     }
     if (Array.isArray(snapshot.signals)) renderSignals(snapshot.signals);
 
+    const activeSources = ALL_SOURCES.filter(s => enabledSourceIds.has(s.id));
     const allItems = activeSources.flatMap(source => {
       const feed = snapshot.feeds[source.id];
       if (!feed || typeof feed.xml !== 'string') {
         console.warn(`No cached snapshot is available for ${source.name}.`);
-        return [];
-      }
-
-      const parsed = new DOMParser().parseFromString(feed.xml, 'text/xml');
-      if (parsed.querySelector('parsererror')) {
-        console.warn(`The cached snapshot for ${source.name} contains invalid RSS.`);
         return [];
       }
       return parseXmlFeed(feed.xml, source);
@@ -566,6 +564,10 @@ function scheduleNextNewsRefresh() {
 function parseXmlFeed(xmlText, source) {
   const parser = new DOMParser();
   const xml = parser.parseFromString(xmlText, 'text/xml');
+  if (xml.querySelector('parsererror')) {
+    console.warn(`The cached snapshot for ${source.name} contains invalid RSS.`);
+    return [];
+  }
   const items = xml.querySelectorAll('item, entry');
   const result = [];
 
@@ -805,6 +807,11 @@ function renderHeadlines() {
     const displayTitle = headlineLanguage === 'none' ? item.originalTitle : (item.displayTitle || item.originalTitle);
     const showTranslation = headlineLanguage !== 'none' && item.isTranslated && item.originalTitle !== item.displayTitle;
     const translationBadge = headlineLanguage === 'zh-CN' ? 'ZH' : headlineLanguage.slice(0, 2).toUpperCase();
+    const safeColor = sanitizeCssColor(item.sourceColor);
+    const safeSourceName = escapeHtml(item.sourceName || '');
+    const safeLang = escapeHtml(item.language || 'en');
+    const safeBadge = escapeHtml(translationBadge);
+    const safeTargetLanguage = escapeHtml(headlineLanguageOptions[headlineLanguage] || headlineLanguage);
 
     if (viewMode === 'ticker') {
       // Wall Street Compact Ticker Row
@@ -812,13 +819,13 @@ function renderHeadlines() {
       card.innerHTML = `
         <div class="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
           <div class="flex min-w-0 items-center gap-3">
-            <span class="px-2.5 py-0.5 text-[11px] font-bold text-white rounded shrink-0 shadow-sm" style="background-color: ${item.sourceColor}">
-              ${item.sourceName}
+            <span class="px-2.5 py-0.5 text-[11px] font-bold text-white rounded shrink-0 shadow-sm" style="background-color: ${safeColor}">
+              ${safeSourceName}
             </span>
             <span class="text-xs text-slate-400 font-medium shrink-0 min-w-[55px]">${formattedTime}</span>
-            ${showTranslation ? `<span class="px-1.5 py-0.5 text-[9px] font-bold text-sky-300 bg-sky-950 border border-sky-800/60 rounded shrink-0">${translationBadge}</span>` : ''}
+            ${showTranslation ? `<span class="px-1.5 py-0.5 text-[9px] font-bold text-sky-300 bg-sky-950 border border-sky-800/60 rounded shrink-0">${safeBadge}</span>` : ''}
           </div>
-          <h3 lang="${item.language || 'en'}" class="ticker-headline text-sm font-semibold text-slate-100 group-hover:text-sky-300 transition min-w-0 sm:flex-1" title="${escapeHtml(displayTitle)}">
+          <h3 lang="${safeLang}" class="ticker-headline text-sm font-semibold text-slate-100 group-hover:text-sky-300 transition min-w-0 sm:flex-1" title="${escapeHtml(displayTitle)}">
             ${escapeHtml(displayTitle)}
           </h3>
         </div>
@@ -833,18 +840,18 @@ function renderHeadlines() {
         <div>
           <div class="flex items-center justify-between gap-2 mb-3">
             <div class="flex items-center space-x-2">
-              <span class="px-2.5 py-1 text-xs font-bold text-white rounded-md shadow-sm" style="background-color: ${item.sourceColor}">
-                ${item.sourceName}
+              <span class="px-2.5 py-1 text-xs font-bold text-white rounded-md shadow-sm" style="background-color: ${safeColor}">
+                ${safeSourceName}
               </span>
               <span class="text-xs text-slate-400 font-medium">${formattedTime}</span>
             </div>
             ${showTranslation ? `
               <span class="px-2 py-0.5 text-[10px] font-bold text-sky-300 bg-sky-950 border border-sky-800/60 rounded">
-                Translated to ${headlineLanguageOptions[headlineLanguage]}
+                Translated to ${safeTargetLanguage}
               </span>
             ` : ''}
           </div>
-          <h3 lang="${item.language || 'en'}" class="text-base font-bold text-slate-100 group-hover:text-sky-400 transition leading-snug">
+          <h3 lang="${safeLang}" class="text-base font-bold text-slate-100 group-hover:text-sky-400 transition leading-snug">
             ${escapeHtml(displayTitle)}
           </h3>
         </div>
@@ -902,7 +909,7 @@ function openArticle(item) {
     return;
   }
 
-  const articleTab = window.open(articleUrl, '_blank');
+  const articleTab = window.open('about:blank', '_blank');
   if (!articleTab) return;
   articleTab.opener = null;
 
@@ -919,7 +926,12 @@ function openArticle(item) {
       articleTab.location.replace(targetUrl);
     })
     .catch(error => {
-      console.warn('Could not resolve Google News article for translation; leaving the original article link open:', error);
+      console.warn('Could not resolve Google News article for translation; opening the original article link:', error);
+      try {
+        articleTab.location.replace(articleUrl);
+      } catch {
+        // Ignore if the user already navigated the tab away.
+      }
     });
 }
 
@@ -1031,7 +1043,7 @@ function renderFilterBar() {
   filterBar.innerHTML = '';
 
   const allBtn = document.createElement('button');
-  allBtn.className = `px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${selectedFilterId === null && selectedFilterRegion === null ? 'bg-sky-600 text-white shadow-md' : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'}`;
+  allBtn.className = `px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${selectedFilterId === null && selectedFilterCountry === null && selectedFilterRegion === null ? 'bg-sky-600 text-white shadow-md' : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'}`;
   allBtn.textContent = `All (${activeSources.length})`;
   allBtn.onclick = () => {
     selectedFilterId = null;

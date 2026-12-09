@@ -6,7 +6,7 @@ const SIGNALS_BUCKET = process.env.R2_BUCKET_NAME;
 const SIGNALS_KEY = "newsfeed/signals.json";
 const SIGNALS_TOKEN = process.env.SIGNALS_ADMIN_TOKEN;
 
-app.use(express.json({ limit: "16kb" }));
+const signalsJsonParser = express.json({ limit: "16kb" });
 
 function authorizeSignalsAdmin(req, res, next) {
   if (!SIGNALS_TOKEN || SIGNALS_TOKEN.length < 32) {
@@ -37,25 +37,32 @@ async function readSignals() {
 
     const signals = JSON.parse(await object.Body.transformToString());
     if (!Array.isArray(signals)) throw new Error("Stored signals data is invalid");
-    return signals;
+    return { signals, etag: object.ETag || null };
   } catch (error) {
     if (error.name === "NoSuchKey" || error.$metadata?.httpStatusCode === 404) {
-      return [];
+      return { signals: [], etag: null };
     }
     throw error;
   }
 }
 
-async function saveSignals(signals) {
+async function saveSignals(signals, etag) {
   if (!SIGNALS_BUCKET) throw new Error("R2_BUCKET_NAME is not configured");
 
-  await s3.send(new PutObjCmd({
+  const params = {
     Bucket: SIGNALS_BUCKET,
     Key: SIGNALS_KEY,
     Body: JSON.stringify(signals),
     ContentType: "application/json",
     CacheControl: "no-cache"
-  }));
+  };
+  if (etag) {
+    params.IfMatch = etag;
+  } else {
+    params.IfNoneMatch = "*";
+  }
+
+  await s3.send(new PutObjCmd(params));
 }
 
 function validateSignal(body) {
@@ -143,13 +150,6 @@ const SOURCE_METADATA_ADMIN = [
   { id: "nbc", name: "NBC News", country: "United States" }
 ].sort((a, b) => a.name.localeCompare(b.name));
 
-const translationProxyCache = new Map();
-
-app.get("/api/translate", async (req, res) => {
-  const { q } = req.query;
-  return res.json({ translatedText: q || "" });
-});
-
 app.get("/api/admin/sources-health", authorizeSignalsAdmin, async (req, res) => {
   try {
     if (!SIGNALS_BUCKET) throw new Error("R2_BUCKET_NAME is not configured");
@@ -167,7 +167,7 @@ app.get("/api/admin/sources-health", authorizeSignalsAdmin, async (req, res) => 
     const health = SOURCE_METADATA_ADMIN.map(source => {
       const feed = snapshot.feeds && snapshot.feeds[source.id] ? snapshot.feeds[source.id] : null;
       const xml = feed && feed.xml ? feed.xml : "";
-      const pubDateMatches = [...xml.matchAll(/<pubDate>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/pubDate>/gi)];
+      const pubDateMatches = [...xml.matchAll(/<(?:pubDate|published|updated|dc:date)\b[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/(?:pubDate|published|updated|dc:date)>/gi)];
       const dates = pubDateMatches.map(m => Date.parse(m[1].trim())).filter(t => !isNaN(t));
       const latestDate = dates.length ? Math.max(...dates) : null;
       const isStale = !latestDate || latestDate < fortyEightHoursAgo;
@@ -191,7 +191,7 @@ app.get("/api/admin/sources-health", authorizeSignalsAdmin, async (req, res) => 
 // Public endpoint: returns published signals only.
 app.get("/api/signals", async (req, res) => {
   try {
-    const signals = await readSignals();
+    const { signals } = await readSignals();
     const published = signals
       .filter(signal => signal.status === "published")
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
@@ -208,14 +208,15 @@ app.get("/api/signals", async (req, res) => {
 // Private admin API.
 app.get("/api/admin/signals", authorizeSignalsAdmin, async (req, res) => {
   try {
-    return res.json({ signals: await readSignals() });
+    const { signals } = await readSignals();
+    return res.json({ signals });
   } catch (error) {
     console.error("Could not read admin signals:", error.message);
     return res.status(500).json({ error: "Signals are temporarily unavailable" });
   }
 });
 
-app.post("/api/admin/signals", authorizeSignalsAdmin, async (req, res) => {
+app.post("/api/admin/signals", authorizeSignalsAdmin, signalsJsonParser, async (req, res) => {
   const validated = validateSignal(req.body);
   if (validated.error) return res.status(400).json({ error: validated.error });
 
@@ -228,22 +229,25 @@ app.post("/api/admin/signals", authorizeSignalsAdmin, async (req, res) => {
       updatedAt: now
     };
 
-    const signals = await readSignals();
+    const { signals, etag } = await readSignals();
     signals.push(signal);
-    await saveSignals(signals);
+    await saveSignals(signals, etag);
     return res.status(201).json({ signal });
   } catch (error) {
+    if (error.name === "PreconditionFailed" || error.$metadata?.httpStatusCode === 412) {
+      return res.status(409).json({ error: "Signals changed concurrently; please retry" });
+    }
     console.error("Could not create signal:", error.message);
     return res.status(500).json({ error: "Could not save signal" });
   }
 });
 
-app.put("/api/admin/signals/:id", authorizeSignalsAdmin, async (req, res) => {
+app.put("/api/admin/signals/:id", authorizeSignalsAdmin, signalsJsonParser, async (req, res) => {
   const validated = validateSignal(req.body);
   if (validated.error) return res.status(400).json({ error: validated.error });
 
   try {
-    const signals = await readSignals();
+    const { signals, etag } = await readSignals();
     const index = signals.findIndex(signal => signal.id === req.params.id);
     if (index === -1) return res.status(404).json({ error: "Signal not found" });
 
@@ -253,9 +257,12 @@ app.put("/api/admin/signals/:id", authorizeSignalsAdmin, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    await saveSignals(signals);
+    await saveSignals(signals, etag);
     return res.json({ signal: signals[index] });
   } catch (error) {
+    if (error.name === "PreconditionFailed" || error.$metadata?.httpStatusCode === 412) {
+      return res.status(409).json({ error: "Signals changed concurrently; please retry" });
+    }
     console.error("Could not update signal:", error.message);
     return res.status(500).json({ error: "Could not save signal" });
   }
@@ -263,15 +270,18 @@ app.put("/api/admin/signals/:id", authorizeSignalsAdmin, async (req, res) => {
 
 app.delete("/api/admin/signals/:id", authorizeSignalsAdmin, async (req, res) => {
   try {
-    const signals = await readSignals();
+    const { signals, etag } = await readSignals();
     const updated = signals.filter(signal => signal.id !== req.params.id);
     if (updated.length === signals.length) {
       return res.status(404).json({ error: "Signal not found" });
     }
 
-    await saveSignals(updated);
+    await saveSignals(updated, etag);
     return res.sendStatus(204);
   } catch (error) {
+    if (error.name === "PreconditionFailed" || error.$metadata?.httpStatusCode === 412) {
+      return res.status(409).json({ error: "Signals changed concurrently; please retry" });
+    }
     console.error("Could not delete signal:", error.message);
     return res.status(500).json({ error: "Could not delete signal" });
   }
@@ -279,7 +289,7 @@ app.delete("/api/admin/signals/:id", authorizeSignalsAdmin, async (req, res) => 
 
 // Private page for writing, editing, publishing, and deleting signals & checking source health.
 app.get("/signals-admin", (req, res) => {
-  res.type("html").send(`<!doctype html>
+  res.set("Cache-Control", "no-store").type("html").send(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -310,7 +320,7 @@ app.get("/signals-admin", (req, res) => {
   <div id="editor" hidden>
     <section class="card">
       <h2>Source Health & Last Update Monitor</h2>
-      <p class="muted">Real-time status of all 32 monitored news feeds. Sources older than 48 hours are flagged in red.</p>
+      <p class="muted">Real-time status of all ${SOURCE_METADATA_ADMIN.length} monitored news feeds. Sources older than 48 hours are flagged in red.</p>
       <div id="sources-health-list" style="margin-top: 14px; overflow-x: auto;">Loading sources health...</div>
     </section>
 
@@ -368,10 +378,6 @@ function clearForm() {
   byId("signal-form").reset();
   byId("form-title").textContent = "New signal";
   byId("status").textContent = "";
-}
-
-function escapeHtml(str) {
-  return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 async function loadSignals() {

@@ -15,6 +15,7 @@ const REGION_ORDER = [
   "Global"
 ];
 const MAX_TITLES_PER_REGION = 12;
+const IN_FLIGHT_SUMMARIES = new Map();
 
 const SOURCE_WEIGHTS = {
   reuters: 3, ap: 3, bbc: 3, cnn: 3, bloomberg: 3,
@@ -107,41 +108,68 @@ export async function onRequestGet(context) {
   }
 
   try {
-    const feeds = await loadMergedFeeds(bucket);
-    const grouped = groupTitlesByRegion(feeds);
-    const targets = REGION_ORDER
-      .map(region => ({ region, titles: grouped[region] || [] }))
-      .filter(entry => entry.titles.length > 0);
-
-    if (!targets.length) {
-      return Response.json({ error: "No headlines available to summarize yet" }, { status: 503 });
+    let generationPromise = IN_FLIGHT_SUMMARIES.get(slot.key);
+    if (!generationPromise) {
+      generationPromise = generateAndCacheSummary(env, bucket, slot, cacheKey);
+      IN_FLIGHT_SUMMARIES.set(slot.key, generationPromise);
+      generationPromise.finally(() => {
+        if (IN_FLIGHT_SUMMARIES.get(slot.key) === generationPromise) {
+          IN_FLIGHT_SUMMARIES.delete(slot.key);
+        }
+      });
     }
 
-    const results = await mapWithLimit(targets, 2, target => summarizeRegion(env, target.region, target.titles));
-    const regions = results.filter(Boolean);
-    const failedRegions = targets.filter((_, index) => !results[index]).map(target => target.region);
-    if (!regions.length) {
-      return Response.json({ error: "Could not generate a summary", failedRegions }, { status: 502 });
+    const result = await generationPromise;
+    if (result.errorStatus) {
+      return Response.json(result.body, { status: result.errorStatus });
     }
-
-    const payload = {
-      slotKey: slot.key,
-      generatedAt: new Date().toISOString(),
-      regions
-    };
-    await bucket.put(cacheKey, JSON.stringify(payload), {
-      httpMetadata: { contentType: "application/json; charset=utf-8" },
-      customMetadata: { generatedAt: payload.generatedAt }
-    });
-
-    return Response.json(
-      { status: "ready", slotKey: slot.key, slotName: slot.name, slotStart: slot.start.toISOString(), generatedAt: payload.generatedAt, regions, failedRegions, cached: false },
-      { headers: { "Cache-Control": "no-store" } }
-    );
+    return Response.json(result.body, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Summary generation failed:", error.message);
     return Response.json({ error: "Summary is temporarily unavailable" }, { status: 502 });
   }
+}
+
+async function generateAndCacheSummary(env, bucket, slot, cacheKey) {
+  const feeds = await loadMergedFeeds(bucket);
+  const grouped = groupTitlesByRegion(feeds);
+  const targets = REGION_ORDER
+    .map(region => ({ region, titles: grouped[region] || [] }))
+    .filter(entry => entry.titles.length > 0);
+
+  if (!targets.length) {
+    return { errorStatus: 503, body: { error: "No headlines available to summarize yet" } };
+  }
+
+  const results = await mapWithLimit(targets, 2, target => summarizeRegion(env, target.region, target.titles));
+  const regions = results.filter(Boolean);
+  const failedRegions = targets.filter((_, index) => !results[index]).map(target => target.region);
+  if (!regions.length) {
+    return { errorStatus: 502, body: { error: "Could not generate a summary", failedRegions } };
+  }
+
+  const payload = {
+    slotKey: slot.key,
+    generatedAt: new Date().toISOString(),
+    regions
+  };
+  await bucket.put(cacheKey, JSON.stringify(payload), {
+    httpMetadata: { contentType: "application/json; charset=utf-8" },
+    customMetadata: { generatedAt: payload.generatedAt }
+  });
+
+  return {
+    body: {
+      status: "ready",
+      slotKey: slot.key,
+      slotName: slot.name,
+      slotStart: slot.start.toISOString(),
+      generatedAt: payload.generatedAt,
+      regions,
+      failedRegions,
+      cached: false
+    }
+  };
 }
 
 function getSlotInfo(now = new Date()) {
@@ -198,6 +226,9 @@ function groupTitlesByRegion(feeds) {
 
 function extractFeedItems(xml, sourceId) {
   const items = [];
+  const now = Date.now();
+  const minTime = now - 24 * 60 * 60 * 1000;
+  const maxTime = now + 10 * 60 * 1000;
   const blockPattern = /<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi;
   let match;
   while ((match = blockPattern.exec(xml)) !== null) {
@@ -206,8 +237,9 @@ function extractFeedItems(xml, sourceId) {
     if (!titleMatch) continue;
     const title = decodeEntities(stripCdata(titleMatch[1])).replace(/\s+/g, " ").trim();
     if (title.length < 8) continue;
-    const dateMatch = block.match(/<(pubDate|published|updated)\b[^>]*>([\s\S]*?)<\/\1>/i);
-    const time = dateMatch ? Date.parse(dateMatch[2].trim()) : NaN;
+    const dateMatch = block.match(/<(pubDate|published|updated|dc:date)\b[^>]*>([\s\S]*?)<\/\1>/i);
+    const time = dateMatch ? Date.parse(stripCdata(dateMatch[2]).trim()) : NaN;
+    if (Number.isFinite(time) && (time < minTime || time > maxTime)) continue;
     items.push({ title, time: Number.isFinite(time) ? time : 0, sourceId });
   }
   return items;

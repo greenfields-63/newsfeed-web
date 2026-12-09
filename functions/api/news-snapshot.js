@@ -29,13 +29,19 @@ function normalizeText(value) {
   return String(value).replace(/\s+/g, " ").trim();
 }
 
+function safeFromCodePoint(code) {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10FFFF
+    ? String.fromCodePoint(code)
+    : "";
+}
+
 function decodeXmlText(value) {
   return value
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]*>/g, "")
     .replace(/\uFFFD/g, "")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeFromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => safeFromCodePoint(parseInt(dec, 10)))
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, "<")
@@ -56,6 +62,22 @@ function extractTitlesFromXml(xml) {
     }
   }
   return titles;
+}
+
+function buildTranslationsMap(feedsBySource, translationCache) {
+  const translations = {};
+  if (!feedsBySource || typeof feedsBySource !== "object") return translations;
+  for (const sourceId of Object.keys(feedsBySource)) {
+    const feed = feedsBySource[sourceId];
+    if (!feed || typeof feed.xml !== "string") continue;
+    for (const title of extractTitlesFromXml(feed.xml)) {
+      const key = hashKey(title);
+      if (translationCache[key]) {
+        translations[key] = translationCache[key];
+      }
+    }
+  }
+  return translations;
 }
 
 export async function onRequestGet({ env }) {
@@ -99,21 +121,7 @@ export async function onRequestGet({ env }) {
         .at(-1) || published?.generatedAt || null;
 
       // Build translations map: hashKey(normalizedTitle) -> english translation
-      const translations = {};
-      for (const partition of partitions) {
-        const partitionFeeds = partition.feeds || {};
-        for (const sourceId of Object.keys(partitionFeeds)) {
-          const feed = partitionFeeds[sourceId];
-          if (!feed || typeof feed.xml !== 'string') continue;
-          const titles = extractTitlesFromXml(feed.xml);
-          for (const title of titles) {
-            const key = hashKey(title);
-            if (translationCache[key]) {
-              translations[key] = translationCache[key];
-            }
-          }
-        }
-      }
+      const translations = buildTranslationsMap(feeds, translationCache);
 
       return Response.json({
         generatedAt,
@@ -128,7 +136,10 @@ export async function onRequestGet({ env }) {
 
     // Fallback: the publisher bundle.
     if (published) {
-      return Response.json(published, {
+      const translations = published.translations && typeof published.translations === "object"
+        ? published.translations
+        : buildTranslationsMap(published.feeds, translationCache);
+      return Response.json({ ...published, translations }, {
         headers: { "Cache-Control": SNAPSHOT_CACHE_CONTROL }
       });
     }

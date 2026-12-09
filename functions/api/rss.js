@@ -111,24 +111,69 @@ export async function onRequest(context) {
   }
 
   try {
-    const headers = {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "Accept-Language": "en-US,en;q=0.9",
-    };
+    let currentUrl = parsedTarget;
+    let feedResponse = null;
 
-    if (!parsedTarget.hostname.includes("news.google.com")) {
-      headers["Referer"] = `${parsedTarget.origin}/`;
+    for (let redirects = 0; redirects <= 3; redirects++) {
+      if (!["http:", "https:"].includes(currentUrl.protocol)) {
+        return new Response(JSON.stringify({ error: "Only HTTP and HTTPS URLs are allowed" }), {
+          status: 400,
+          headers: {
+            "Content-Type": "application/json",
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
+      }
+      if (!isAllowlistedHost(currentUrl.hostname)) {
+        return new Response(JSON.stringify({ error: `Feed host is not allowlisted: ${currentUrl.hostname}` }), {
+          status: 403,
+          headers: {
+            "Content-Type": "application/json",
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
+      }
+
+      const headers = {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+      };
+
+      if (!currentUrl.hostname.includes("news.google.com")) {
+        headers["Referer"] = `${currentUrl.origin}/`;
+      }
+
+      feedResponse = await fetch(currentUrl.href, {
+        headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(15000),
+      });
+
+      if (feedResponse.status >= 300 && feedResponse.status < 400) {
+        const location = feedResponse.headers.get("location");
+        if (!location || redirects === 3) {
+          return new Response(JSON.stringify({ error: "Feed redirect limit exceeded" }), {
+            status: 502,
+            headers: {
+              "Content-Type": "application/json",
+              "Access-Control-Allow-Origin": "*",
+            },
+          });
+        }
+        currentUrl = new URL(location, currentUrl);
+        continue;
+      }
+      break;
     }
 
-    const feedResponse = await fetch(parsedTarget.href, { headers, redirect: "follow" });
-
-    if (!feedResponse.ok) {
+    if (!feedResponse || !feedResponse.ok) {
+      const status = feedResponse ? feedResponse.status : 502;
       return new Response(
-        JSON.stringify({ error: `Feed responded with status ${feedResponse.status}` }),
+        JSON.stringify({ error: `Feed responded with status ${status}` }),
         {
-          status: feedResponse.status,
+          status,
           headers: {
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
@@ -141,6 +186,16 @@ export async function onRequest(context) {
     if (xmlText.length > 6 * 1024 * 1024) {
       return new Response(JSON.stringify({ error: "Feed response exceeded 6 MB limit" }), {
         status: 413,
+        headers: {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+
+    if (!/^<(\?xml|rss\b|feed\b|rdf:RDF\b)/i.test(xmlText.trim())) {
+      return new Response(JSON.stringify({ error: "Upstream response was not RSS or Atom XML" }), {
+        status: 502,
         headers: {
           "Content-Type": "application/json",
           "Access-Control-Allow-Origin": "*",

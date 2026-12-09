@@ -99,7 +99,7 @@ async function publishSnapshot(env, scheduledTime) {
     const snapshotTime = Date.parse(snapshot.generatedAt);
     const isCurrentCycle = Number.isFinite(snapshotTime) &&
       Math.abs(snapshotTime - scheduledTime) <= 600_000;
-    const isInitialPublish = !publishedObject && !legacyObject;
+    const isInitialPublish = !publishedObject;
     if (!isCurrentCycle && !isInitialPublish) continue;
 
     Object.assign(feeds, snapshot.feeds || {});
@@ -151,66 +151,76 @@ async function checkAndRunWeeklyAudit(bucket, feeds, scheduledTime, forceRun = f
   const auditDateStr = date.toISOString().split("T")[0];
   const auditTag = `[Weekly Audit ${auditDateStr}]`;
 
-  let rawSignals = [];
-  try {
-    const obj = await bucket.get(SIGNALS_KEY);
-    if (obj) rawSignals = await obj.json();
-  } catch (e) {
-    rawSignals = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let rawSignals = [];
+    let currentEtag = null;
+    try {
+      const obj = await bucket.get(SIGNALS_KEY);
+      if (obj) {
+        currentEtag = obj.etag || null;
+        rawSignals = await obj.json();
+      }
+    } catch (e) {
+      rawSignals = [];
+    }
+    if (!Array.isArray(rawSignals)) rawSignals = [];
+
+    const alreadyAudited = !forceRun && rawSignals.some(s => typeof s.text === "string" && s.text.includes(auditTag));
+    if (alreadyAudited) return;
+
+    const lines = [
+      `📊 Weekly Source Health Audit Report ${auditTag}`,
+      `Date: ${date.toUTCString()}`,
+      `Total Monitored Sources: ${SOURCE_METADATA.length}`,
+      ""
+    ];
+
+    let staleCount = 0;
+    SOURCE_METADATA.forEach((source, index) => {
+      const feed = feeds[source.id];
+      const xml = feed?.xml || "";
+      const pubDateMatches = [...xml.matchAll(/<(?:pubDate|published|updated|dc:date)\b[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/(?:pubDate|published|updated|dc:date)>/gi)];
+      const dates = pubDateMatches.map(m => Date.parse(m[1].trim())).filter(t => !isNaN(t));
+      const latestDate = dates.length ? Math.max(...dates) : null;
+      const isStale = !latestDate || latestDate < fortyEightHoursAgo;
+
+      let dateStr = "No articles / Invalid date";
+      if (latestDate) {
+        const d = new Date(latestDate);
+        dateStr = `${d.toISOString().replace("T", " ").slice(0, 16)} UTC`;
+      }
+
+      const numStr = String(index + 1).padStart(2, " ");
+      if (isStale) {
+        staleCount++;
+        lines.push(`**${numStr}. ${source.name} (${source.id}) - ${source.country} | ${dateStr} (STALE >48h)**`);
+      } else {
+        lines.push(`${numStr}. ${source.name} (${source.id}) - ${source.country} | ${dateStr}`);
+      }
+    });
+
+    lines.push("");
+    lines.push(`Summary: ${SOURCE_METADATA.length - staleCount} Active, ${staleCount} Stale (>48h).`);
+
+    const auditSignal = {
+      id: `audit-${Date.now()}`,
+      text: lines.join("\n"),
+      links: [],
+      status: "draft",
+      createdAt: date.toISOString(),
+      updatedAt: date.toISOString()
+    };
+
+    const updatedSignals = [auditSignal, ...rawSignals];
+    const putResult = await bucket.put(SIGNALS_KEY, JSON.stringify(updatedSignals), {
+      httpMetadata: { contentType: "application/json" },
+      customMetadata: { lastAudit: auditDateStr },
+      onlyIf: currentEtag ? { etagMatches: currentEtag } : { etagDoesNotMatch: "*" }
+    });
+    if (putResult !== null) {
+      console.log(`Weekly Health Audit generated (${staleCount} stale sources flagged).`);
+      return;
+    }
+    console.warn("Weekly audit encountered concurrent signals update; retrying");
   }
-  if (!Array.isArray(rawSignals)) rawSignals = [];
-
-  const alreadyAudited = !forceRun && rawSignals.some(s => typeof s.text === "string" && s.text.includes(auditTag));
-  if (alreadyAudited) return;
-
-  const lines = [
-    `📊 Weekly Source Health Audit Report ${auditTag}`,
-    `Date: ${date.toUTCString()}`,
-    `Total Monitored Sources: ${SOURCE_METADATA.length}`,
-    ""
-  ];
-
-  let staleCount = 0;
-  SOURCE_METADATA.forEach((source, index) => {
-    const feed = feeds[source.id];
-    const xml = feed?.xml || "";
-    const pubDateMatches = [...xml.matchAll(/<pubDate>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/pubDate>/gi)];
-    const dates = pubDateMatches.map(m => Date.parse(m[1].trim())).filter(t => !isNaN(t));
-    const latestDate = dates.length ? Math.max(...dates) : null;
-    const isStale = !latestDate || latestDate < fortyEightHoursAgo;
-
-    let dateStr = "No articles / Invalid date";
-    if (latestDate) {
-      const d = new Date(latestDate);
-      dateStr = `${d.toISOString().replace("T", " ").slice(0, 16)} UTC`;
-    }
-
-    const numStr = String(index + 1).padStart(2, " ");
-    if (isStale) {
-      staleCount++;
-      lines.push(`**${numStr}. ${source.name} (${source.id}) - ${source.country} | ${dateStr} (STALE >48h)**`);
-    } else {
-      lines.push(`${numStr}. ${source.name} (${source.id}) - ${source.country} | ${dateStr}`);
-    }
-  });
-
-  lines.push("");
-  lines.push(`Summary: ${SOURCE_METADATA.length - staleCount} Active, ${staleCount} Stale (>48h).`);
-
-  const auditSignal = {
-    id: `audit-${Date.now()}`,
-    text: lines.join("\n"),
-    links: [],
-    status: "draft",
-    createdAt: date.toISOString(),
-    updatedAt: date.toISOString()
-  };
-
-  const updatedSignals = [auditSignal, ...rawSignals];
-  await bucket.put(SIGNALS_KEY, JSON.stringify(updatedSignals), {
-    httpMetadata: { contentType: "application/json" },
-    customMetadata: { lastAudit: auditDateStr }
-  });
-
-  console.log(`Weekly Health Audit generated (${staleCount} stale sources flagged).`);
 }

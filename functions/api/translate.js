@@ -6,6 +6,70 @@ const MAX_ITEMS = 300;
 const MAX_CACHE_ENTRIES = 30000;
 const TARGET_NAME = "English";
 const IN_FLIGHT_TRANSLATIONS = new Map();
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 15;
+const CLIENT_RATE_BUCKETS = new Map();
+
+function constantTimeEquals(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function checkTranslateAccess(request, env) {
+  const expectedToken = typeof env.TRANSLATE_API_TOKEN === "string" ? env.TRANSLATE_API_TOKEN.trim() : "";
+  const authHeader = request.headers.get("authorization") || "";
+  const bearerMatch = authHeader.match(/^Bearer\s+([^\s]+)$/i);
+  const hasValidToken = Boolean(expectedToken && bearerMatch && constantTimeEquals(bearerMatch[1], expectedToken));
+  if (hasValidToken) return { ok: true, trustedWorker: true };
+
+  const requestUrl = new URL(request.url);
+  const originHeader = request.headers.get("origin");
+  if (originHeader) {
+    let parsedOrigin;
+    try {
+      parsedOrigin = new URL(originHeader).origin;
+    } catch {
+      return { ok: false, status: 403, error: "Invalid request origin" };
+    }
+    if (parsedOrigin !== requestUrl.origin) {
+      return { ok: false, status: 403, error: "Cross-origin translation requests are not allowed" };
+    }
+  }
+
+  const fetchSite = (request.headers.get("sec-fetch-site") || "").toLowerCase();
+  if (fetchSite === "cross-site") {
+    return { ok: false, status: 403, error: "Cross-site translation requests are not allowed" };
+  }
+
+  const clientIp = request.headers.get("cf-connecting-ip");
+  if (expectedToken && !originHeader && !clientIp) {
+    return { ok: false, status: 401, error: "Unauthorized" };
+  }
+
+  if (clientIp) {
+    const now = Date.now();
+    const cutoff = now - RATE_LIMIT_WINDOW_MS;
+    if (CLIENT_RATE_BUCKETS.size > 500) {
+      for (const [ip, timestamps] of CLIENT_RATE_BUCKETS) {
+        if (!timestamps.length || timestamps[timestamps.length - 1] < cutoff) {
+          CLIENT_RATE_BUCKETS.delete(ip);
+        }
+      }
+    }
+    const recent = (CLIENT_RATE_BUCKETS.get(clientIp) || []).filter(ts => ts > cutoff);
+    if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+      return { ok: false, status: 429, error: "Too many translation requests" };
+    }
+    recent.push(now);
+    CLIENT_RATE_BUCKETS.set(clientIp, recent);
+  }
+
+  return { ok: true, trustedWorker: false };
+}
 
 export async function onRequestGet({ env }) {
   if (!env.NEWS_SNAPSHOT_BUCKET) {
@@ -30,6 +94,14 @@ export async function onRequestPost({ request, env }) {
     return Response.json({ error: "Storage is not configured" }, { status: 503 });
   }
 
+  const access = checkTranslateAccess(request, env);
+  if (!access.ok) {
+    return Response.json(
+      { error: access.error },
+      { status: access.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   let payload;
   try {
     payload = await request.json();
@@ -43,31 +115,37 @@ export async function onRequestPost({ request, env }) {
   }
 
   const items = Array.isArray(payload?.items) ? payload.items.slice(0, MAX_ITEMS) : [];
+  const englishTranslations = {};
   const groups = new Map();
   for (const item of items) {
     if (!item || typeof item.id !== "string" || typeof item.text !== "string") continue;
     const text = normalizeText(item.text);
     if (!text || text.length > 350) continue;
+    const itemLang = typeof item.lang === "string" ? item.lang.toLowerCase().split("-")[0] : "";
+    if (itemLang === TARGET) {
+      englishTranslations[item.id] = text;
+      continue;
+    }
     let group = groups.get(text);
     if (!group) {
       group = { text, ids: [], langs: new Set() };
       groups.set(text, group);
     }
     group.ids.push(item.id);
-    if (typeof item.lang === "string" && item.lang) group.langs.add(item.lang);
+    if (itemLang) group.langs.add(itemLang);
   }
 
   if (!groups.size) {
-    return Response.json({ translations: {} }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ translations: englishTranslations }, { headers: { "Cache-Control": "no-store" } });
   }
 
   const bucket = env.NEWS_SNAPSHOT_BUCKET;
   const cacheObject = await bucket.get(CACHE_KEY);
   const cache = cacheObject ? await cacheObject.json().catch(() => ({})) : {};
 
-  const translations = {};
+  const translations = { ...englishTranslations };
   const pending = [];
-  let newlyAliased = false;
+  const newEntries = {};
   for (const group of groups.values()) {
     const key = hashKey(group.text);
     let value = typeof cache[key] === "string" ? cache[key] : "";
@@ -78,7 +156,7 @@ export async function onRequestPost({ request, env }) {
         if (typeof cache[legacyKey] === "string" && cache[legacyKey]) {
           value = cache[legacyKey];
           cache[key] = value;
-          newlyAliased = true;
+          newEntries[key] = value;
           break;
         }
       }
@@ -120,19 +198,17 @@ export async function onRequestPost({ request, env }) {
       for (let i = 0; i < chunk.length; i++) {
         const translated = typeof out[i] === "string" ? out[i].trim() : "";
         if (!translated) continue;
-        cache[hashKey(chunk[i].text)] = translated;
+        const cacheKey = hashKey(chunk[i].text);
+        cache[cacheKey] = translated;
+        newEntries[cacheKey] = translated;
         for (const id of chunk[i].ids) translations[id] = translated;
         added++;
       }
     }
   }
 
-  if (added > 0 || newlyAliased) {
-    const pruned = pruneCache(cache);
-    await bucket.put(CACHE_KEY, JSON.stringify(pruned), {
-      httpMetadata: { contentType: "application/json; charset=utf-8" },
-      customMetadata: { updatedAt: new Date().toISOString() }
-    });
+  if (Object.keys(newEntries).length > 0) {
+    await saveCacheWithMerge(bucket, newEntries, cacheObject, cache);
   }
 
   const body = { translations };
@@ -220,6 +296,24 @@ function extractJsonArray(text) {
 
 function normalizeText(value) {
   return String(value).replace(/\s+/g, " ").trim();
+}
+
+async function saveCacheWithMerge(bucket, newEntries, initialObject, initialCache) {
+  let currentObject = initialObject;
+  let currentCache = initialCache;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const merged = pruneCache({ ...currentCache, ...newEntries });
+    const etag = currentObject?.etag || null;
+    const putResult = await bucket.put(CACHE_KEY, JSON.stringify(merged), {
+      httpMetadata: { contentType: "application/json; charset=utf-8" },
+      customMetadata: { updatedAt: new Date().toISOString() },
+      onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: "*" }
+    });
+    if (putResult !== null) return;
+    currentObject = await bucket.get(CACHE_KEY);
+    currentCache = currentObject ? await currentObject.json().catch(() => ({})) : {};
+  }
+  console.warn("Translation cache merge exhausted retries due to concurrent writes");
 }
 
 function pruneCache(cache) {
