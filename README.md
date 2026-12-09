@@ -15,10 +15,10 @@ This project is a real-time breaking news aggregator and commentary platform. Th
 - **Repository 1 (`greenfields-63/newsfeed-web.git`):**
   - **Deploy Target:** Cloudflare Pages (`sethssignals.com`) & Cloudflare Workers (`newsfeed-snapshot*`).
   - **Contains:** Frontend PWA (`public/`), Pages API Functions (`functions/api/`), Background Cron Workers (`news-worker/`).
-- **Repository 2 (`greenfields-63/worldcup-odds-backend.git`):**
+- **Repository 2 (`greenfields-63/unified-sports-backend.git`, formerly `worldcup-odds-backend.git`):**
   - **Deploy Target:** Render Backend (`worldcup-odds-backend.onrender.com`).
-  - **Contains:** World Cup sports odds API & Render RSS Proxy Gateway (`/api/proxy-rss`).
-  - **Note:** Changes to the Render backend `/api/proxy-rss` proxy or cache configuration MUST be committed and pushed to `worldcup-odds-backend.git`, NOT `newsfeed-web.git`.
+  - **Contains:** World Cup / US sports scoreboard API, Render RSS Proxy Gateway (`/api/proxy-rss`), and Seth's Signals admin/public routes (`render-signals-routes.js`).
+  - **Note:** Changes to the Render backend `/api/proxy-rss`, cache configuration, or Signals routes MUST be synced, committed, and pushed to `unified-sports-backend.git`, NOT only `newsfeed-web.git`.
 
 ### Component Flow Diagram
 
@@ -75,8 +75,9 @@ flowchart TD
   2. **Pre-Render Application:** In `app.js` `refreshNews()`, `snapshot.translations` is applied to all items **before** `renderHeadlines()` runs. English users see translated titles on the very first render — no flash of foreign text, no separate `/api/translate` call.
   3. **Fallback:** `translateItemsForLanguage` remains available as a fallback (used in the settings toggle handler) if a headline is missing from the snapshot's embedded translations.
 - **Request contract:** `POST /api/translate` with `{ "target": "en", "items": [{ "id", "text", "lang" }] }` → `{ "translations": { "<id>": "<english>" } }`. Only English is supported server-side; other languages are left to the browser's built-in translator.
-- **Batching:** up to 300 items per request, 40 per AI chunk. Client processes chunks concurrently via `Promise.all`; worker processes chunks with concurrency limit of 3.
-- **Caching:** translations are cached in R2 at per-group keys (`newsfeed/translations-cache-core.json`, `newsfeed/translations-cache-google.json`, `newsfeed/translations-cache-regional.json`) plus the legacy shared key (`newsfeed/translations-cache.json`). Per-group keys eliminate the R2 write race between concurrent cron workers. Browser `localStorage` (`newsfeed_translation_cache`) is capped at 2,000 entries with LRU pruning.
+- **Batching:** up to 300 items per request, 20 per AI chunk (`MAX_BATCH = 20` in `translate.js`, `WARMUP_CHUNK = 20` in `news-worker/index.js`). Client processes chunks concurrently via `Promise.all`; worker processes chunks with concurrency limit of 3.
+- **Caching & Concurrency:** translations are cached in R2 at per-group keys (`newsfeed/translations-cache-core.json`, `newsfeed/translations-cache-google.json`, `newsfeed/translations-cache-regional.json`) plus the shared key (`newsfeed/translations-cache.json`). `translate.js` uses R2 ETag-conditional merge writes (`onlyIf: { etagMatches }` / `etagDoesNotMatch: "*"`) so concurrent batches do not overwrite each other. `news-snapshot.js` also builds `translations` for the `published` fallback path. Browser `localStorage` (`newsfeed_translation_cache`) is capped at 2,000 entries with LRU pruning.
+- **Access & Cost Protection:** `POST /api/translate` skips `lang === "en"` items, rejects cross-origin/cross-site browser calls (`Origin` / `Sec-Fetch-Site`), applies per-IP in-memory rate limiting (`15` req/min), and supports optional `TRANSLATE_API_TOKEN` Bearer auth.
 - **Cron warm-up:** each snapshot cron worker (core/google/regional, every 10 min) extracts non-English headlines from freshly fetched feeds and POSTs them to `/api/translate` **before** the snapshot is written to R2, so translations are cached before any user can see the headlines. Warm-up has no per-group headline cap. Each chunk retries up to 3 times with 1s/2s backoff; failures are logged via `console.error`.
 - **Concurrent deduplication:** `IN_FLIGHT_TRANSLATIONS` map in `translate.js` ensures concurrent requests for the same text share one Gemma call.
 - **UI:** the "Translate foreign headlines to English" checkbox (`#translate-to-english`) is checked by default on first run; the choice is persisted in `newsfeed_headline_language`.
@@ -95,21 +96,21 @@ flowchart TD
   - Ties broken by recency (newest first). Top 12 headlines per region are sent to Llama.
 - **Prompt (Gemini wire-service style):** "You are a wire-service news editor writing an executive briefing." Strict grounding rules (only headline facts), editorial rules (merge related stories, prioritize major developments, no fluff), and an inference allowance (may note significance directly implied by headline text).
 - **Parameters:** `max_tokens: 900`, `temperature: 0.2` (0 on retries), `mapWithLimit` concurrency 2 across regions.
-- **Cached** in R2 at `newsfeed/summaries/v9/{slot}.json`, generated once per slot and shared by all readers.
+- **Cached & Deduplicated:** stored in R2 at `newsfeed/summaries/v9/{slot}.json`, generated once per slot and shared by all readers. `IN_FLIGHT_SUMMARIES` prevents duplicate Llama runs if concurrent requests hit a new slot simultaneously, and `extractFeedItems` filters out headlines older than 24 hours (or >10 minutes in the future).
 - **Output format** is plain text (`LEAD:` line + `- bullet` lines). Up to 12 headlines are used per region per brief. All output is English-only; non-Latin text triggers retry on all 3 attempts, with a `stripNonLatin` fallback that removes non-Latin characters if all attempts fail.
 - **UI:** a collapsible "Regional Briefing" panel. Sub-accordions for each region feature animated chevron disclosure indicators and point counts.
 
 ## 📡 Seth's Signals (Analysis & Commentary)
 - Independent analysis and commentary rendered above the news feed (`#signals-section`).
 - **Static fallback content** is pre-rendered in `index.html` so AdSense crawlers and users see editorial text before JavaScript loads.
-- **Backend:** `render-signals-routes.js` provides Bearer token authorized CRUD endpoints (`/api/admin/signals`), storing signals in R2 (`newsfeed/signals.json`).
+- **Backend:** `render-signals-routes.js` (synced into `unified-sports-backend`) provides Bearer-token-authorized CRUD endpoints (`/api/admin/signals`), storing signals in R2 (`newsfeed/signals.json`) with S3/R2 `IfMatch`/`IfNoneMatch` ETag concurrency checks and scoped `express.json({ limit: "16kb" })` parsing. `/api/admin/sources-health` and `publish.js` monitor all 33 sources (including Atom/DC dates `<published>`, `<updated>`, `<dc:date>`), and `/signals-admin` serves with `Cache-Control: no-store`.
 - **Public Feed:** `GET /api/signals` returns published signals sorted by `updatedAt` descending, included automatically in the published snapshot payload.
 
 ## 🔗 Article URL Resolution
 - `functions/api/resolve-google-news-article.js` inspects Google News article redirects and HTML payloads (`data-n-au` / `c-wiz` links) to resolve underlying publisher URLs for seamless translation and direct publisher navigation.
 
 ## 📝 Editorial Content (AdSense Compliance)
-- 6 original editorial essays as static HTML files in `web/public/`:
+- 7 original editorial essays as static HTML files in `web/public/`:
   - `editorial-ai-translation.html` — AI translation and the global news diet
   - `editorial-source-diversity.html` — Why source diversity matters
   - `editorial-reading-across-borders.html` — Reading international news
@@ -146,3 +147,24 @@ flowchart TD
 - Workers AI model cold starts can add latency when a model hasn't been invoked recently.
 - The heuristic headline ranking is a pre-filter — the AI makes the final selection, but if the heuristic over-ranks an unimportant story, the AI will still see it in the 12 headlines.
 - AdSense review is manual and discretionary; passing structural requirements does not guarantee approval.
+
+## 📝 Update History
+
+### 2026-12-09 — Hardening, Concurrency, and Bug Fixes (`newsfeed-web` & `unified-sports-backend`)
+- **Cron Workers (`news-worker/index.js`, `news-worker/publish.js`):**
+  - Fixed undeclared `legacyObject` `ReferenceError` on initial snapshot publish.
+  - Fixed `.catch(() => {})` returning `undefined` when parsing `translations-cache-{group}.json`, fixed `mapWithLimit` to pass chunk `index`, and guarded `String.fromCodePoint` in XML entity decoding.
+  - Updated `checkAndRunWeeklyAudit` to parse Atom/DC dates (`<published>`, `<updated>`, `<dc:date>`) and use R2 ETag conditional writes (`onlyIf`) on `newsfeed/signals.json`.
+  - Added optional `TRANSLATE_API_TOKEN` Bearer header support in `warmTranslations`.
+- **Pages Functions (`functions/api/`):**
+  - `translate.js`: Added R2 ETag-conditional merge writes (`onlyIf`), `lang === "en"` skip, same-origin checks (`Origin` / `Sec-Fetch-Site`), per-IP in-memory rate limiting (`15` req/min), and optional `TRANSLATE_API_TOKEN` auth.
+  - `news-snapshot.js`: Added `buildTranslationsMap` to the `published` fallback path and guarded `String.fromCodePoint`.
+  - `summary.js`: Added `IN_FLIGHT_SUMMARIES` slot deduplication and 24h headline freshness filtering (`dc:date` supported).
+  - `rss.js`: Replaced `redirect: "follow"` with a manual 3-hop redirect loop validating `isAllowlistedHost` on every hop and verifying RSS/Atom XML responses.
+- **Frontend (`public/app.js`, `public/index.html`):**
+  - Escaped `sourceName`, `sourceColor`, `language`, and translation labels in `renderHeadlines()`.
+  - Removed `?_t=${Date.now()}` from `/api/news-snapshot` polls so Cloudflare `s-maxage=5` edge caching works.
+  - Awaited `sourcesLoadPromise` in parallel with snapshot fetch, removed duplicate `DOMParser` parse, fixed "All" filter button highlight when filtering by country, and used an `about:blank` placeholder in `openArticle()`.
+  - Bumped cache-buster to `/app.js?v=20250330-5`.
+- **Render Backend (`render-signals-routes.js` synced to `unified-sports-backend/index.js`):**
+  - Scoped `express.json({ limit: "16kb" })` to admin signal write routes, added `IfMatch`/`IfNoneMatch` ETag checks (`409` on conflict), added `cnbc` (33 sources) and Atom/DC date parsing in `/api/admin/sources-health`, added `Cache-Control: no-store` on `/signals-admin`, and removed dead `/api/translate` stub.
