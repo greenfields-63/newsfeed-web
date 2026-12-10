@@ -76,15 +76,6 @@ const AUSTRALIA_SOURCE_IDS = new Set(["abc_australia", "sbs"]);
 const LEBANON_SOURCE_IDS = new Set(["al_akhbar", "an_nahar"]);
 const REGIONAL_SOURCE_IDS = new Set([...AUSTRALIA_SOURCE_IDS, ...LEBANON_SOURCE_IDS]);
 const GOOGLE_NEWS_HOST = "news.google.com";
-const FEED_URL_OVERRIDES = {
-  abc: "https://news.google.com/rss/search?q=site%3Aabcnews.go.com&hl=en-US&gl=US&ceid=US%3Aen",
-  bloomberg: "https://news.google.com/rss/search?q=when%3A24h%20site%3Abloomberg.com&hl=en-US&gl=US&ceid=US%3Aen",
-  caixin: "https://news.google.com/rss/search?q=when%3A24h%20site%3Acaixinglobal.com&hl=en-US&gl=US&ceid=US%3Aen",
-  cnbc: "https://news.google.com/rss/search?q=when%3A3h%20site%3Acnbc.com&hl=en-US&gl=US&ceid=US%3Aen",
-  israel_hayom: "https://www.israelhayom.co.il/rss.xml",
-  nhk: "https://www3.nhk.or.jp/rss/news/cat0.xml",
-  sbs: "https://news.google.com/rss/search?q=when%3A24h%20site%3Asbs.com.au%2Fnews&hl=en-AU&gl=AU&ceid=AU%3Aen"
-};
 const ALLOWED_HOSTS = new Set([
   "news.google.com",
   "www.infobae.com",
@@ -143,7 +134,7 @@ function getSnapshotKey(env) {
 
 function getSourceFeedHost(source) {
   try {
-    return new URL(FEED_URL_OVERRIDES[source.id] || source.feedUrl).hostname;
+    return new URL(source.feedUrl).hostname;
   } catch {
     return "";
   }
@@ -210,7 +201,7 @@ async function refreshSnapshot(env, scheduledTime = Date.now()) {
   const results = await mapWithLimit(sourcesToFetch, 4, async source => {
     const startTime = Date.now();
     try {
-      const feedUrl = FEED_URL_OVERRIDES[source.id] || source.feedUrl;
+      const feedUrl = source.feedUrl;
       const xml = source.id === "cnn"
         ? await fetchCnnFeed()
         : new URL(feedUrl).hostname === "news.google.com"
