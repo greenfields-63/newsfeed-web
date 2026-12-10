@@ -169,3 +169,15 @@ flowchart TD
   - Bumped cache-buster to `/app.js?v=20250330-5`.
 - **Render Backend (`render-signals-routes.js` synced to `unified-sports-backend/index.js`):**
   - Scoped `express.json({ limit: "16kb" })` to admin signal write routes, added `IfMatch`/`IfNoneMatch` ETag checks (`409` on conflict), added `cnbc` (33 sources) and Atom/DC date parsing in `/api/admin/sources-health`, added `Cache-Control: no-store` on `/signals-admin`, and removed dead `/api/translate` stub.
+
+### 2026-12-10 — Cloudflare/Render Signals Route Repair (`newsfeed-web`)
+- **Problem:** The live Cloudflare Pages deployment was returning the `index.html` app shell for `/api/signals`, protected admin Signals routes, and `/signals-admin` instead of proxying the separate Render backend.
+- **Public Signals Proxy (`functions/api/signals.js`):** Added `GET /api/signals`, forwarding requests to `https://worldcup-odds-backend.onrender.com/api/signals`, preserving JSON and returning `502` on Render outage with a 15-second timeout.
+- **Admin Signals Proxy (`functions/api/admin/signals.js`, `functions/api/admin/signals/[id].js`):** Added Cloudflare Pages proxies for Render admin `GET`/`POST`/`PUT`/`DELETE` Signals operations, forwarding Bearer authorization and JSON bodies while disabling caching with `no-store`.
+- **Admin Dashboard Proxy (`functions/signals-admin.js`):** Added `/signals-admin` as a Cloudflare Pages route that serves the dashboard from the Render backend with `no-store` caching.
+- **Deployment:** Deployed and verified the Cloudflare Pages Functions on the custom domain.
+- **Live Verification:**
+  - `/api/signals` returns `200 application/json` with published Signals.
+  - `/api/admin/signals` returns `401 application/json` when accessed without a valid Bearer token.
+  - `/signals-admin` returns `200 text/html` and renders the Render Signals dashboard.
+- **Preservation:** The route fixes were committed and pushed to `main` at `5cb3e2c` so future Cloudflare Pages deployments retain the Signals proxy paths.
