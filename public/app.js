@@ -15,7 +15,7 @@ const DEFAULT_SOURCES = [
   { id: "mercopress", name: "MercoPress", feedUrl: "https://en.mercopress.com/rss/", language: "en", color: "#00838F", country: "Global" },
   { id: "reuters", name: "Reuters", feedUrl: "https://news.google.com/rss/search?q=when%3A24h%20site%3Areuters.com&hl=en-US&gl=US&ceid=US%3Aen", language: "en", color: "#F57C00", country: "Global" },
   { id: "france24", name: "France 24", feedUrl: "https://www.france24.com/fr/rss", language: "fr", color: "#1565C0", country: "France" },
-  { id: "israel_hayom", name: "Israel Hayom", feedUrl: "https://www.israelhayom.co.il/rss/rss-flash-posts-feed.xml", language: "he", color: "#C2185B", country: "Israel", proxy: true },
+  { id: "israel_hayom", name: "Israel Hayom", feedUrl: "https://news.google.com/rss/search?q=site%3Aisraelhayom.co.il&hl=he&gl=IL&ceid=IL%3Ahe", language: "he", color: "#C2185B", country: "Israel" },
   { id: "inn", name: "Israel National News", feedUrl: "https://www.israelnationalnews.com/Rss.aspx", language: "en", color: "#1976D2", country: "Israel" },
   { id: "jpost", name: "Jerusalem Post", feedUrl: "https://news.google.com/rss/search?q=when%3A24h%20source%3AJerusalem%20Post&hl=en-US&gl=US&ceid=US%3Aen", language: "en", color: "#0288D1", country: "Israel" },
   { id: "times_of_israel", name: "Times of Israel", feedUrl: "https://www.timesofisrael.com/feed/", language: "en", color: "#00796B", country: "Israel" },
