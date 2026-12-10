@@ -169,12 +169,7 @@ async function refreshSnapshot(env, scheduledTime = Date.now()) {
   const sources = [
     ...gistSources,
     ...SUPPLEMENTAL_SOURCES.filter(source => !gistIds.has(source.id))
-  ].map(s => {
-    if (s?.id === "israel_hayom" && !s.feedUrl?.includes("rss-flash-posts-feed.xml")) {
-      return { ...s, feedUrl: "https://www.israelhayom.co.il/rss/rss-flash-posts-feed.xml" };
-    }
-    return s;
-  });
+  ];
 
   const validSources = sources.filter(source =>
     source &&
