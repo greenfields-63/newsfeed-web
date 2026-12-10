@@ -11,6 +11,8 @@ const ALLOWED_HOSTS = new Set([
   "israelnationalnews.com",
   "www.timesofisrael.com",
   "timesofisrael.com",
+  "www.israelhayom.co.il",
+  "israelhayom.co.il",
   "www.ynet.co.il",
   "ynet.co.il",
   "www3.nhk.or.jp",
