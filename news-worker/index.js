@@ -217,7 +217,7 @@ async function refreshSnapshot(env, scheduledTime = Date.now()) {
       const feedUrl = source.feedUrl;
       const xml = source.id === "cnn"
         ? await fetchCnnFeed()
-        : new URL(feedUrl).hostname === "news.google.com"
+        : new URL(feedUrl).hostname === "news.google.com" || source.id === "israel_hayom"
           ? await fetchRenderProxyFeed(feedUrl)
           : await fetchRssFeed(feedUrl);
       const duration = Date.now() - startTime;
