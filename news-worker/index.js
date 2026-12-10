@@ -42,7 +42,7 @@ const SBS_SOURCE = {
 const AL_AKHBAR_SOURCE = {
   id: "al_akhbar",
   name: "Al-Akhbar",
-  feedUrl: "https://news.google.com/rss/search?q=when%3A3h%20site%3Aal-akhbar.com&hl=ar&gl=LB&ceid=LB%3Aar",
+  feedUrl: "https://news.google.com/rss/search?q=site%3Aal-akhbar.com&hl=ar&gl=LB&ceid=LB%3Aar",
   language: "ar",
   color: "#2E7D32",
   country: "Lebanon"
@@ -77,11 +77,12 @@ const LEBANON_SOURCE_IDS = new Set(["al_akhbar", "an_nahar"]);
 const REGIONAL_SOURCE_IDS = new Set([...AUSTRALIA_SOURCE_IDS, ...LEBANON_SOURCE_IDS]);
 const GOOGLE_NEWS_HOST = "news.google.com";
 const FEED_URL_OVERRIDES = {
-  abc: "https://abcnews.com/abcnews/topstories",
-  bloomberg: "https://www.bloomberg.com/feeds/politics/news.rss",
+  abc: "https://news.google.com/rss/search?q=site%3Aabcnews.go.com&hl=en-US&gl=US&ceid=US%3Aen",
+  bloomberg: "https://news.google.com/rss/search?q=when%3A24h%20site%3Abloomberg.com&hl=en-US&gl=US&ceid=US%3Aen",
   caixin: "https://news.google.com/rss/search?q=when%3A24h%20site%3Acaixinglobal.com&hl=en-US&gl=US&ceid=US%3Aen",
   cnbc: "https://news.google.com/rss/search?q=when%3A3h%20site%3Acnbc.com&hl=en-US&gl=US&ceid=US%3Aen",
-  nhk: "https://news.google.com/rss/search?q=when%3A24h%20site%3Anhk.or.jp&hl=ja&gl=JP&ceid=JP%3Aja",
+  israel_hayom: "https://www.israelhayom.co.il/rss.xml",
+  nhk: "https://www3.nhk.or.jp/rss/news/cat0.xml",
   sbs: "https://news.google.com/rss/search?q=when%3A24h%20site%3Asbs.com.au%2Fnews&hl=en-AU&gl=AU&ceid=AU%3Aen"
 };
 const ALLOWED_HOSTS = new Set([
