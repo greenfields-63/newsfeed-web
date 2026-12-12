@@ -231,9 +231,11 @@ async function translateChunk(env, chunk) {
   const texts = chunk.map(item => item.text);
   const system = [
     `Translate each headline to ${TARGET_NAME}.`,
-    `Keep it concise; preserve names and meaning.`,
-    `No commentary or quotes.`,
-    `If already ${TARGET_NAME}, return it unchanged.`,
+    `Keep it concise; preserve original meaning and context accurately.`,
+    `Always use standard English newsroom spellings for proper names, places, and political figures (e.g. איזנקוט -> Eisenkot, נתניהו -> Netanyahu, גנץ -> Gantz, חזבאללה -> Hezbollah, חמאס -> Hamas, צה"ל -> IDF, י-ם -> Jerusalem). Never translate proper names as common dictionary words or substitute places.`,
+    `Translate Israeli political and parliamentary terms accurately (e.g. החוק הנורבגי / הנורבגים -> Norwegian Law / Norwegian Law MPs, חוק הגיוס -> Draft Law).`,
+    `Strip trailing publisher branding tags like "- היום" or "- 新华网" cleanly without adding garbled words.`,
+    `No commentary or quotes. If already in ${TARGET_NAME}, return unchanged.`,
     `Output ONLY a JSON array of strings, same length and order as the input.`
   ].join(" ");
 
