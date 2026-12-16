@@ -891,48 +891,10 @@ function getArticleUrl(item, link = item.link, translate = openArticlesTranslate
 }
 
 function openArticle(item) {
-  const articleUrl = getArticleUrl(item, item.link, false);
-  if (!articleUrl) return;
-
-  const parsedUrl = new URL(articleUrl);
-  const sourceLanguage = (item.language || '').toLowerCase().split('-')[0];
-  const targetLanguage = headlineLanguage.toLowerCase().split('-')[0];
-  const needsTranslation = openArticlesTranslated &&
-    headlineLanguage !== 'none' &&
-    sourceLanguage !== targetLanguage;
-  const isGoogleNewsArticle = parsedUrl.hostname === 'news.google.com' &&
-    /^\/(?:rss\/)?articles\//.test(parsedUrl.pathname);
-
-  if (!needsTranslation || !isGoogleNewsArticle) {
-    const targetUrl = getArticleUrl(item);
-    if (targetUrl) window.open(targetUrl, '_blank', 'noopener,noreferrer');
-    return;
+  const targetUrl = getArticleUrl(item);
+  if (targetUrl) {
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
   }
-
-  const articleTab = window.open('about:blank', '_blank');
-  if (!articleTab) return;
-  articleTab.opener = null;
-
-  fetch(`/api/resolve-google-news-article?url=${encodeURIComponent(articleUrl)}`, {
-    signal: AbortSignal.timeout(8000)
-  })
-    .then(response => {
-      if (!response.ok) throw new Error(`Article URL resolver returned HTTP ${response.status}`);
-      return response.json();
-    })
-    .then(result => {
-      const targetUrl = getArticleUrl(item, result.url);
-      if (!targetUrl) throw new Error('Article URL resolver returned an invalid URL');
-      articleTab.location.replace(targetUrl);
-    })
-    .catch(error => {
-      console.warn('Could not resolve Google News article for translation; opening the original article link:', error);
-      try {
-        articleTab.location.replace(articleUrl);
-      } catch {
-        // Ignore if the user already navigated the tab away.
-      }
-    });
 }
 
 // REGIONAL AI BRIEFING
