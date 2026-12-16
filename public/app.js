@@ -877,9 +877,10 @@ function getArticleUrl(item, link = item.link, translate = openArticlesTranslate
   }
   if (!['http:', 'https:'].includes(articleUrl.protocol)) return null;
 
+  const isGoogleNewsUrl = articleUrl.hostname === 'news.google.com' || articleUrl.hostname.endsWith('.google.com');
   const sourceLanguage = (item.language || '').toLowerCase().split('-')[0];
   const targetLanguage = headlineLanguage.toLowerCase().split('-')[0];
-  if (!translate || headlineLanguage === 'none' || sourceLanguage === targetLanguage) {
+  if (!translate || headlineLanguage === 'none' || sourceLanguage === targetLanguage || isGoogleNewsUrl) {
     return articleUrl.href;
   }
 
